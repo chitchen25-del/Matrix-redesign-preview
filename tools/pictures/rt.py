@@ -8,7 +8,7 @@ import geom
 HERE = os.path.dirname(os.path.abspath(__file__)); CACHE = os.path.join(HERE, 'cache'); OUT = os.path.join(HERE, 'out')
 os.makedirs(CACHE, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 SW, SH = 1080, 860            # SDF layer size
-DW, DH = 2048, 256            # decal layer size
+DW, DH = 4096, 512            # decal layer size (print artwork is drawn at this size, not scaled up)
 
 def srgb2lin(c):
     c = np.asarray(c, np.float64) / 255.0; return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -56,29 +56,43 @@ class Layers:
 
 # ---------------------------------------------------------------- print artwork (ink alpha), one layer each
 def _font(path, size): return ImageFont.truetype(path, size)
+def _var(path, size, **ax):
+    """A variable font at the given weight and width."""
+    f = ImageFont.truetype(path, size); vals = []
+    for a in f.get_variation_axes():
+        nm = a['name'].decode() if isinstance(a['name'], bytes) else a['name']
+        key = 'wght' if 'eight' in nm else ('wdth' if 'idth' in nm else nm); vals.append(ax.get(key, a['default']))
+    f.set_variation_by_axes(vals); return f
 F_SANS_BI = '/usr/share/fonts/opentype/inter/Inter-BoldItalic.otf'
 F_SANS_LI = '/usr/share/fonts/opentype/inter/Inter-MediumItalic.otf'
+F_ROBOTO = '/usr/share/fonts/truetype/google-fonts/ofl/roboto/Roboto[wdth,wght].ttf'
+F_ROBOTO_I = '/usr/share/fonts/truetype/google-fonts/ofl/roboto/Roboto-Italic[wdth,wght].ttf'
 F_SERIF_I = None
 for cand in ('/usr/share/fonts/truetype/google-fonts/ofl/crimsontext/CrimsonText-Italic.ttf', '/usr/share/fonts/truetype/crimson/CrimsonText-Italic.ttf'):
     if os.path.exists(cand): F_SERIF_I = cand
+def _phoenix(suffix, cap=300):
+    """'PHOENIX' in heavy condensed italic capitals, then 'plus' (or 'xl') in a light italic after it, drawn at full print resolution."""
+    f = _var(F_ROBOTO_I, int(round(cap / 0.711)), wght=900, wdth=75); bb = f.getbbox('PHOENIX', anchor='ls')
+    wcap = bb[2] - bb[0]; pad = int(cap * 0.16); H = int(cap * 1.6) + 2 * pad; basey = pad + int(cap * 1.08)
+    size2, gap2, drop2 = (int(cap * 0.86), int(cap * 0.01), int(cap * 0.04)) if suffix == 'plus' else (int(cap * 1.55), int(cap * 0.14), int(cap * 0.06))
+    f2 = _font(F_SERIF_I or F_SANS_LI, size2); w2 = int(f2.getlength(suffix)) + int(cap * 0.2); W = pad + wcap + gap2 + w2 + pad
+    pil = Image.new('L', (W, H), 0); d = ImageDraw.Draw(pil)
+    d.text((pad - bb[0], basey), 'PHOENIX', font=f, fill=255, anchor='ls'); d.text((pad + wcap + gap2, basey + drop2), suffix, font=f2, fill=255, anchor='ls')
+    a = np.asarray(pil, np.float32) / 255; ys, xs = np.where(a > 0.2); m = int(cap * 0.05)
+    return a[max(0, ys.min() - m):ys.max() + m + 1, max(0, xs.min() - m):xs.max() + m + 1]
 def decal_layers(texts):
-    """texts: list of dicts {kind:'phoenix_plus'|'phoenix_xl'|'text', text, font}. Returns uint8 array [n,DH,DW] and aspect (len/height) per layer."""
-    src = np.asarray(Image.open(os.path.join(HERE, 'phoenix_plus.png')).convert('L'), np.float32)
-    ink = np.clip((255 - src - 18) / (215 - 18), 0, 1); ys, xs = np.where(ink > 0.25)
-    art = ink[ys.min() - 4:ys.max() + 5, xs.min() - 6:xs.max() + 7]
+    """texts: list of dicts {kind:'phoenix_plus'|'phoenix_xl'|'text', text, font|var, track}. Returns (file, count, aspect per layer: length over height)."""
     layers = []; aspects = []
     for t in texts:
-        if t['kind'] == 'phoenix_plus': a = art
-        elif t['kind'] == 'phoenix_xl':
-            cs = (art > 0.4).sum(0); i0 = int(0.6 * art.shape[1]); cut = i0 + int(np.argmax(cs[i0:] < 0.07 * art.shape[0]))   # where the bold X ends and the thin script begins
-            cap = art[:, :cut]; rows = np.where((cap > 0.25).any(1))[0]; ch = rows.max() - rows.min()
-            im = Image.new('L', (cap.shape[1] + int(ch * 2.4), art.shape[0]), 0); im.paste(Image.fromarray((cap * 255).astype(np.uint8)), (0, 0))
-            f = _font(F_SERIF_I or F_SANS_LI, int(ch * 1.75)); d = ImageDraw.Draw(im); d.text((cap.shape[1] + int(ch * 0.22), rows.max() + int(ch * 0.10)), 'xl', font=f, fill=255, anchor='ls')
-            a = np.asarray(im, np.float32) / 255
+        if t['kind'] == 'phoenix_plus': a = _phoenix('plus')
+        elif t['kind'] == 'phoenix_xl': a = _phoenix('xl')
         else:
-            f = _font(t.get('font', F_SANS_LI), 150); bb = f.getbbox(t['text']); pad = 14
-            im = Image.new('L', (bb[2] - bb[0] + 2 * pad, 150 + 2 * pad), 0); ImageDraw.Draw(im).text((pad - bb[0], pad + 150 * 0.82), t['text'], font=f, fill=255, anchor='ls')
-            a = np.asarray(im, np.float32) / 255; ys2, xs2 = np.where(a > 0.2); a = a[max(0, ys2.min() - 6):ys2.max() + 7, max(0, xs2.min() - 6):xs2.max() + 7]
+            size = 330; f = _var(t['var'][0], size, **t['var'][1]) if 'var' in t else _font(t.get('font', F_SANS_LI), size); tr = t.get('track', 0.0) * size
+            x = 0.0; glyphs = []
+            for ch in t['text']: glyphs.append((ch, x)); x += f.getlength(ch) + tr
+            pad = 40; im = Image.new('L', (int(x) + 2 * pad, int(size * 1.3) + 2 * pad), 0); d = ImageDraw.Draw(im)
+            for ch, gx in glyphs: d.text((pad + gx, pad + size), ch, font=f, fill=255, anchor='ls')
+            a = np.asarray(im, np.float32) / 255; ys2, xs2 = np.where(a > 0.2); a = a[max(0, ys2.min() - 14):ys2.max() + 15, max(0, xs2.min() - 14):xs2.max() + 15]
         aspects.append(a.shape[1] / a.shape[0])
         layers.append(np.asarray(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).resize((DW, DH), Image.LANCZOS)))
     arr = np.ascontiguousarray(np.stack(layers).astype(np.uint8))     # row 0 = top of the letters; the shader's v runs down from the top of the print
@@ -104,7 +118,7 @@ def rect_light(centre, to, half_w, half_h, radiance, roll=0.0, vis=1.0, dif=1.0)
     return dict(pos=c.tolist(), u=(u * half_w).tolist(), v=(v * half_h).tolist(), e=list(radiance), vis=vis, dif=dif)
 
 MAXS, MAXL = 12, 8
-def build_cfg(name, w, h, objs, layers, decal, cam, lights, spp=16, tile=256, floor=None, bg=None, amb=None, steps=72, shadows=1, exposure=1.0, lens=0.0, focus=None, clamp=6.0, floor_lights=1.0, glow=(0, 0, 0, 2.0), glow_band=(0.02, 0.08, 0.16, 0.30), bars=(0.375, 0.02, 0.208, 0.018), bars_i=(0.0, 0.0)):
+def build_cfg(name, w, h, objs, layers, decal, cam, lights, spp=16, tile=256, floor=None, bg=None, amb=None, steps=72, shadows=1, exposure=1.0, lens=0.0, focus=None, clamp=6.0, floor_lights=1.0, glow=(0, 0, 0, 2.0), glow_band=(0.02, 0.08, 0.16, 0.30), bars=(0.375, 0.02, 0.208, 0.018), bars_i=(0.0, 0.0), catch=None, env=None, loc_gloss=(0.0, 0.3, 1.0, 1.0)):
     pos = np.array(cam['pos'], float); tgt = np.array(cam['tgt'], float); f = tgt - pos; dist = np.linalg.norm(f); f /= dist
     r = np.cross(f, [0, 1, 0]); r /= np.linalg.norm(r); u = np.cross(r, f)
     if cam.get('roll'): cr, sr = math.cos(math.radians(cam['roll'])), math.sin(math.radians(cam['roll'])); r, u = r * cr + u * sr, -r * sr + u * cr
@@ -112,15 +126,18 @@ def build_cfg(name, w, h, objs, layers, decal, cam, lights, spp=16, tile=256, fl
     pad4 = lambda rows, n: rows + [[0.0, 0.0, 0.0, 0.0]] * (n - len(rows))
     arr4 = {k: pad4([o[k[1:]] for o in objs], MAXS) for k in ('uP0', 'uP1', 'uP2', 'uP3', 'uP4', 'uP5', 'uP6', 'uP7')}
     arr4['uExt'] = pad4([list(e) for e in layers.ext], MAXL)
-    while len(lights) < 6: lights = lights + [dict(pos=[0, 1e4, 0], u=[1, 0, 0], v=[0, 0, 1], e=[0, 0, 0], vis=0.0, dif=0.0)]
+    while len(lights) < 8: lights = lights + [dict(pos=[0, 1e4, 0], u=[1, 0, 0], v=[0, 0, 1], e=[0, 0, 0], vis=0.0, dif=0.0)]
     fl = dict(col=[0.02, 0.025, 0.04], rough=0.16, f0=0.05, fog=900.0); fl.update(floor or {})
     b = dict(top=[0.004, 0.006, 0.014], bot=[0.012, 0.016, 0.03]); b.update(bg or {})
     a = dict(sky=[0.10, 0.11, 0.13], gnd=[0.02, 0.02, 0.025]); a.update(amb or {})
+    c = dict(on=0.0, amb=0.45, mirror=0.0, floor_ao=1.0); c.update(catch or {})        # white studio: the floor only catches shadow (and a faint mirror image)
+    e = dict(on=0.0, top=[0.5, 0.5, 0.5], bot=[0.3, 0.3, 0.3], pow=0.6, cool=0.0, cut=0.0); e.update(env or {})   # what the gloss on the product sees, when it is not what the camera sees
     return dict(name=name, w=w, h=h, spp=spp, tile=tile, texver='1', sdf=dict(url='/cache/' + sdf_fn, w=SW, h=SH, n=nl), decal=dict(url='/cache/' + dec_fn, w=DW, h=DH, n=nd),
                 u=dict(uCamPos=pos.tolist(), uCamR=r.tolist(), uCamU=u.tolist(), uCamF=f.tolist(), uTanFov=math.tan(math.radians(cam['fov']) / 2), uFocus=float(focus or dist), uLens=float(lens),
                        uFloorCol=fl['col'], uFloor=[fl['rough'], fl['f0'], fl['fog'], 1.0], uBgTop=b['top'], uBgBot=b['bot'], uAmbSky=a['sky'], uAmbGnd=a['gnd'],
-                       uSteps=float(steps), uShadowMode=float(shadows), uExposure=float(exposure), uClamp=float(clamp), uFloorLights=float(floor_lights), uGlow=list(glow), uGlowB=list(glow_band), uBars=list(bars), uBarsI=[bars_i[0], bars_i[1], 0.0, 0.0]),
-                ui=dict(uN=len(objs)), arr4=arr4, arr3=dict(uLPos=[l['pos'] for l in lights[:6]], uLU=[l['u'] for l in lights[:6]], uLV=[l['v'] for l in lights[:6]], uLE=[l['e'] for l in lights[:6]]), arr1=dict(uLVis=[l.get('vis', 1.0) for l in lights[:6]], uLDif=[l.get('dif', 1.0) for l in lights[:6]]))
+                       uSteps=float(steps), uShadowMode=float(shadows), uExposure=float(exposure), uClamp=float(clamp), uFloorLights=float(floor_lights), uGlow=list(glow), uGlowB=list(glow_band), uBars=list(bars), uBarsI=[bars_i[0], bars_i[1], 0.0, 0.0],
+                       uCatch=[c['on'], c['amb'], c['mirror'], c['floor_ao']], uEnvTop=e['top'], uEnvBot=e['bot'], uEnvP=[e['on'], e['pow'], e['cool'], e['cut']], uLocGloss=list(loc_gloss)),
+                ui=dict(uN=len(objs)), arr4=arr4, arr3=dict(uLPos=[l['pos'] for l in lights[:8]], uLU=[l['u'] for l in lights[:8]], uLV=[l['v'] for l in lights[:8]], uLE=[l['e'] for l in lights[:8]]), arr1=dict(uLVis=[l.get('vis', 1.0) for l in lights[:8]], uLDif=[l.get('dif', 1.0) for l in lights[:8]]))
 
 # ---------------------------------------------------------------- local server + browser
 SAVED = {}

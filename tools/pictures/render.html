@@ -3,7 +3,7 @@
 precision highp float; precision highp int; precision highp sampler2DArray;
 #define MAXS 12
 #define MAXL 8
-#define NL 6
+#define NL 8
 out vec4 fragColor;
 uniform vec2 uRes; uniform int uFrame; uniform int uAux;
 uniform vec3 uCamPos, uCamR, uCamU, uCamF; uniform float uTanFov, uFocus, uLens;
@@ -14,6 +14,7 @@ uniform sampler2DArray uSdf, uDecal;
 uniform vec3 uLPos[NL], uLU[NL], uLV[NL], uLE[NL]; uniform float uLVis[NL], uLDif[NL];
 uniform vec3 uFloorCol, uBgTop, uBgBot, uAmbSky, uAmbGnd; uniform vec4 uFloor;   // rough, F0, fog distance, fog power
 uniform float uSteps, uShadowMode, uExposure, uClamp, uFloorLights; uniform vec4 uGlow, uGlowB, uBars, uBarsI;
+uniform vec4 uCatch, uEnvP, uLocGloss; uniform vec3 uEnvTop, uEnvBot;   // uCatch: on, ambient share, mirror strength, contact strength
 
 // ---------------------------------------------------------------- random
 uvec3 pcg3d(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
@@ -144,12 +145,13 @@ Mat material(Hit h, float tview){
   if(h.mat==7){ m.alb=uFloorCol; m.rough=uFloor.x; m.f0=uFloor.y; return m; }
   int i=h.obj; vec3 lp=h.lp;
   if(h.mat==2){ m.alb=uP3[i].rgb; float st=vnoise(vec2(lp.x*38.0,lp.z*0.25)); m.rough=0.30+0.10*st; m.f0=0.045; m.coat=uP3[i].w;
-    if(h.cap){ m.rough=0.6; m.coat=0.0; m.alb*=0.92; } }
+    if(h.cap){ m.rough=0.6; m.coat=0.0; m.alb=mix(m.alb*0.92, vec3(dot(m.alb,vec3(0.3333))*0.6+0.62), uEnvP.w); } }      // the cut face: matt, and (white studio) a shade paler so the section reads
   else if(h.mat==1){ m.alb=uP4[i].rgb*(0.97+0.06*vnoise(vec2(lp.x*60.0+lp.y*60.0,lp.z*2.0))); m.rough=0.62; m.f0=0.04; m.sheen=0.25;
-    float ink=decalAt(i,lp,h.cap?vec3(0.0):vec3(sign(lp.x)*1.0,0.0,0.0),tview); m.alb=mix(m.alb,uP6[i].rgb,ink*uP6[i].a); }
+    float ink=decalAt(i,lp,h.cap?vec3(0.0):vec3(sign(lp.x)*1.0,0.0,0.0),tview); m.alb=mix(m.alb,uP6[i].rgb,ink*uP6[i].a);
+    if(h.cap){ m.alb*=uLocGloss.w; m.sheen=0.0; } }       // the cut face of the locator: matt, a shade lighter
   else if(h.mat==3){ m.alb=vec3(0.72,0.79,0.85); m.rough=0.2; m.f0=0.05; }
   else if(h.mat==4){ m.alb=vec3(0.84,0.81,0.72); m.rough=0.5; m.f0=0.04; }
-  else if(h.mat==5){ m.alb=vec3(0.913,0.558,0.0091); m.rough=0.45; m.f0=0.04; }
+  else if(h.mat==5){ m.alb=vec3(0.913,0.558,0.0091); m.rough=0.62; m.f0=0.04; }      // finger-lift liner: paper, matt
   else { // rubber
     float pores=vnoise(lp.xy*42.0+lp.z*3.1)*vnoise(vec2(lp.z*37.0,lp.x*29.0+lp.y*31.0));
     m.alb=uP3[i].rgb*(0.93+0.09*pores); m.rough=0.78; m.f0=0.035; m.sheen=0.15;
@@ -158,11 +160,13 @@ Mat material(Hit h, float tview){
   return m;
 }
 vec3 bg(vec3 d){ float k=clamp(d.y*1.6+0.08,0.0,1.0); return mix(uBgBot,uBgTop,pow(k,0.7)); }
+// what a glossy part of the product sees past the lights: in the white studio this is a darker room than the backdrop the camera sees, so colours stay deep
+vec3 envBase(vec3 d){ if(uEnvP.x<0.5) return bg(d); float k=clamp(d.y,0.0,1.0); return mix(uEnvBot,uEnvTop,pow(k,uEnvP.y)); }
 // what the gloss sees where it sees nothing else: a soft band of light low behind the set (uGlowB = from, full, full, to; in sin(elevation))
 vec3 envR(vec3 d, float barsOn){ float e=d.y; float band=smoothstep(uGlowB.x,uGlowB.y,e)*(1.0-smoothstep(uGlowB.z,uGlowB.w,e)); float az=pow(max(-d.z,0.0),uGlow.w);
   // two thin bars of light: placed so that only the rounded edges of the PVC can mirror them
   float b1=1.0-smoothstep(uBars.y*0.5,uBars.y,abs(e-uBars.x)), b2=1.0-smoothstep(uBars.w*0.5,uBars.w,abs(e-uBars.z));
-  return bg(d)+uGlow.rgb*band*az+vec3(1.0,1.0,1.05)*(b1*uBarsI.x+b2*uBarsI.y)*step(0.0,-d.z)*barsOn; }
+  return envBase(d)+uGlow.rgb*band*az+vec3(1.0,1.0,1.05)*(b1*uBarsI.x+b2*uBarsI.y)*step(0.0,-d.z)*barsOn; }
 float aoOwn(Hit h, vec3 p){
   float ao=1.0;
   if(h.obj>=0){ int i=h.obj; vec3 nl=toLocalD(i,h.n); float occ=0.0, w=1.0;
@@ -179,24 +183,32 @@ float aoFloor(vec3 p){
 }
 vec3 ambient(vec3 n){ return mix(uAmbGnd,uAmbSky,n.y*0.5+0.5); }
 vec3 cosDir(vec3 n, vec2 r){ float a=6.2831853*r.x; float z=sqrt(1.0-r.y); float s=sqrt(r.y); vec3 t=normalize(abs(n.y)<0.99?cross(n,vec3(0,1,0)):cross(n,vec3(1,0,0))); vec3 b=cross(n,t); return normalize(t*cos(a)*s+b*sin(a)*s+n*z); }
+float gGloss=0.0, gGlossR=0.3;                      // a second, tighter sheen on the locator (set per hit)
+float ggxLobe(vec3 n, vec3 L, vec3 v, float rough, float f0, float nl){
+  vec3 hv=normalize(L+v); float nh=max(dot(n,hv),0.0), nv=max(dot(n,v),0.05); float a=rough*rough; float a2=a*a; float dd=nh*nh*(a2-1.0)+1.0; float D=a2/(3.14159265*dd*dd);
+  float F=f0+(1.0-f0)*pow(1.0-max(dot(v,hv),0.0),5.0); float kk=(rough+1.0)*(rough+1.0)/8.0; float Gs=(nl/(nl*(1.0-kk)+kk))*(nv/(nv*(1.0-kk)+kk));
+  return D*F*Gs/(4.0*nv);
+}
 vec3 direct(vec3 p, vec3 n, bool shadows, vec3 v, float rough, float f0, out vec3 spec){
   vec3 sum=vec3(0.0); spec=vec3(0.0);
   for(int k=0;k<NL;k++){
-    if(uLDif[k]<=0.0) continue;                       // a light that only shows in the gloss
+    bool specOnly=uLDif[k]<=0.0;                      // a light that only shows in the gloss
+    if(specOnly && (rough<=0.5 || uLVis[k]<=0.0)) continue;
     vec2 r=rnd2()*2.0-1.0; vec3 q=uLPos[k]+uLU[k]*r.x+uLV[k]*r.y; vec3 L=q-p; float d2=dot(L,L); float dl=sqrt(d2); L/=dl;
     float nl=dot(n,L); if(nl<=0.0) continue;
     vec3 N=normalize(cross(uLU[k],uLV[k])); float cl=abs(dot(N,L)); float area=4.0*length(uLU[k])*length(uLV[k]);
     float vis=1.0; if(shadows && occluded(p,L,dl-0.01)) vis=0.0;
-    float G=cl*area/d2*vis*uLDif[k];
-    sum+=uLE[k]*nl*G/3.14159265;
-    if(rough>0.5){ vec3 hv=normalize(L+v); float nh=max(dot(n,hv),0.0), nv=max(dot(n,v),0.05); float a=rough*rough; float a2=a*a; float dd=nh*nh*(a2-1.0)+1.0; float D=a2/(3.14159265*dd*dd);
-      float F=f0+(1.0-f0)*pow(1.0-max(dot(v,hv),0.0),5.0); float kk=(rough+1.0)*(rough+1.0)/8.0; float Gs=(nl/(nl*(1.0-kk)+kk))*(nv/(nv*(1.0-kk)+kk));
-      spec+=uLE[k]*D*F*Gs/(4.0*nv)*G; }
+    float G0=cl*area/d2*vis; float G=G0*uLDif[k];
+    if(!specOnly) sum+=uLE[k]*nl*G/3.14159265;
+    if(rough>0.5){ float Gx=specOnly?G0*uLVis[k]:G;
+      spec+=uLE[k]*ggxLobe(n,L,v,rough,f0,nl)*Gx;
+      if(gGloss>0.0) spec+=uLE[k]*ggxLobe(n,L,v,gGlossR,f0,nl)*Gx*gGloss; }
   }
   return sum;
 }
 vec3 shadeSimple(Hit h, vec3 p, float tview){   // what a reflection sees
   Mat m=material(h,tview); float ao=(h.mat==7)?aoFloor(p):aoOwn(h,p);
+  if(h.mat==7 && uCatch.x>0.5) return uFloorCol*mix(1.0,ao,uCatch.w);
   vec3 sp; vec3 c=m.alb*(ambient(h.n)*ao + direct(p+h.n*0.01,h.n,false,vec3(0.0,1.0,0.0),0.0,0.04,sp)*0.85*mix(0.55,1.0,ao));
   return c;
 }
@@ -214,7 +226,28 @@ void main(){
     Mat m=material(h,h.t); float ao=(h.mat==7)?aoFloor(p):aoOwn(h,p);
     vec3 pb=p+n*0.006;
     vec3 v=-rd; float nv=clamp(dot(n,v),0.0,1.0); vec3 lspec;
-    vec3 dif=m.alb*(ambient(n)*ao + direct(pb,n,uShadowMode>0.5,v,m.rough,m.f0,lspec));
+    if(h.mat==7 && uCatch.x>0.5){
+      // white studio floor: pure backdrop white, darkened only by how much of the light the product blocks
+      float lit=0.0, tot=0.0;
+      for(int k=0;k<NL;k++){
+        if(uLDif[k]<=0.0) continue;
+        vec2 r=rnd2()*2.0-1.0; vec3 q=uLPos[k]+uLU[k]*r.x+uLV[k]*r.y; vec3 L=q-pb; float d2=dot(L,L); float dl=sqrt(d2); L/=dl; if(L.y<=0.0) continue;
+        vec3 N=normalize(cross(uLU[k],uLV[k])); float w=dot(uLE[k],vec3(0.3333))*L.y*abs(dot(N,L))*4.0*length(uLU[k])*length(uLV[k])/d2*uLDif[k];
+        tot+=w; if(!occluded(pb,L,dl-0.01)) lit+=w;
+      }
+      float sh=tot>0.0?lit/tot:1.0; float aoc=mix(1.0,ao,uCatch.w);
+      float ratio=uCatch.y*aoc+(1.0-uCatch.y)*sh*mix(1.0,aoc,0.5);
+      col=uFloorCol*(vec3(ratio)+(1.0-ratio)*uEnvP.z*vec3(0.0,0.35,1.0));     // shadows a touch cool
+      if(uCatch.z>0.0){                                  // a faint mirror image, as on white acrylic
+        vec2 r2=rnd2(); float a2=uFloor.x*uFloor.x; float th=atan(a2*sqrt(r2.x)/sqrt(max(1.0-r2.x,1e-4))); float ph=6.2831853*r2.y;
+        vec3 hh=normalize(n*cos(th)+(vec3(1,0,0)*cos(ph)+vec3(0,0,1)*sin(ph))*sin(th)); vec3 rr=reflect(rd,hh);
+        if(rr.y>0.0){ Hit h2; vec3 Le2; bool any2=trace(pb,rr,3000.0,48,false,h2,Le2);
+          if(any2 && h2.obj>=0){ vec3 p2=pb+rr*h2.t; vec3 rc=shadeSimple(h2,p2,h.t+h2.t); float F=uFloor.y+(1.0-uFloor.y)*pow(1.0-nv,5.0); float fade=exp(-h2.t/uFloor.z);
+            col=mix(col,rc,clamp(F*uCatch.z*fade,0.0,1.0)); } }
+      }
+    } else {
+    gGloss=(h.mat==1)?uLocGloss.x:0.0; gGlossR=uLocGloss.y;
+    vec3 dif=m.alb*(ambient(n)*ao + direct(pb,n,uShadowMode>0.5,v,m.rough,m.f0,lspec)); gGloss=0.0;
     // reflection (glossy materials follow the mirror lobe; matte ones took their sheen from the lights above)
     vec2 r2=rnd2(); bool coat=m.coat>0.0 && rnd2().x<0.5; float rough=coat?0.05:m.rough; float f0=coat?0.04:m.f0;
     float a2=rough*rough; float th=atan(a2*sqrt(r2.x)/sqrt(max(1.0-r2.x,1e-4))); float ph=6.2831853*r2.y;
@@ -224,13 +257,15 @@ void main(){
     if(m.rough<=0.5 && dot(rr,n)>0.0){
       float F=f0+(1.0-f0)*pow(1.0-clamp(dot(v,hh),0.0,1.0),5.0);
       Hit h2; vec3 Le2; bool any2=trace(pb,rr,3000.0,48,true,h2,Le2);
-      vec3 rc; if(any2){ vec3 p2=pb+rr*h2.t; rc=shadeSimple(h2,p2,h.t+h2.t); } else rc=bg(rr)+(envR(rr,(h.mat==7)?0.0:1.0)-bg(rr))*((h.mat==7)?uFloorLights:1.0);
+      vec3 rc; if(any2){ vec3 p2=pb+rr*h2.t; rc=shadeSimple(h2,p2,h.t+h2.t); } else rc=envBase(rr)+(envR(rr,(h.mat==7)?0.0:1.0)-envBase(rr))*((h.mat==7)?uFloorLights:1.0);
       rc+=Le2*((h.mat==7)?uFloorLights:1.0);
       float wgt=(m.coat>0.0)?(coat?2.0*m.coat:2.0):1.0;
       spec=rc*F*wgt*mix(1.0,ao,0.7);
+      if(h.mat==2) spec*=uLocGloss.z;                 // how glossy the PVC reads (1 = as measured, less keeps the colour deeper)
     }
     col=dif*(1.0-m.f0)+spec + m.sheen*m.alb*pow(1.0-nv,3.0)*ambient(n)*0.6;
     if(h.mat==7){ float fog=1.0-exp(-pow(h.t/uFloor.z,2.0)); col=mix(col,bg(vec3(rd.x,0.02,rd.z)),fog); }
+    }
   }
   col=min(col,vec3(uClamp));
   fragColor=vec4(col*uExposure,1.0);

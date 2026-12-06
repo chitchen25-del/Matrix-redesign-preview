@@ -328,22 +328,43 @@ them; never retouch one by hand.
   `MATRIX_PROFILE`: locator outline, PVC plateau and slope, Mylar, tape, the
   yellow liner tab on the left, the real PVC colours) and renders it in
   headless Chrome. `geom.py` is the shapes, `render.html` the renderer, `rt.py`
-  the driver, `heroimg.py` / `plates.py` / `heads.py` the scenes, and
-  `grade.py` writes the JPEGs. `svgs.py` cuts `profile-mark.svg` and
-  `profile-outline.svg` from the same outline.
+  the driver, `studio.py` the white studio (range pictures, close views, the
+  card on the link preview) and `dark.py` the dark one (hero, page openings).
+  `svgs.py` cuts `profile-mark.svg` and `profile-outline.svg` from the same
+  outline.
+- **Two looks, on purpose.** The range pictures and close views are on white
+  with a soft shadow. That is the look of the Phoenix+ picture on the old site,
+  which Chris likes; he asked for it "originally ours", so it is redrawn from
+  our own profile rather than copied. The hero and the page openings sit inside
+  dark navy bands, so they stay dark.
+- **The slope has to show.** Lit flat, the PVC reads as a flat sheet, and Chris
+  sent the first version back for exactly that. One long light is placed where
+  the slope mirrors it, and the cut face of the PVC is a shade paler so the
+  taper shows at the end. Keep both if the lighting is ever changed.
+- **The print has to be sharp.** The name on the locator is drawn at full size
+  from type and the camera is focused on it. The first set had it soft and
+  small, and that was the other thing sent back.
 - **A strip is rigid.** Never draw one bending round an arc. The renders this
   set replaced all did, which is why they were replaced.
 - **What is settled and what is not.** Phoenix+ follows the locked profile.
   Phoenix XL (the same build on a 12mm base, "PHOENIX xl" on the locator),
-  Ultra-SR (PVC on 100 micron film on a 7mm base, cream locator printed with
-  its size) and Exceed Rubber (the cross-section already published on its page,
+  Ultra-SR (PVC on 100 micron film on a 7mm base, cream locator printed
+  "ULTRA SR GREEN 2.0mm": name, colour and channel width, the wording Chris
+  gave on 6 December) and Exceed Rubber (the cross-section already published on its page,
   at 7.00 x 5.00mm) were drawn from Matrix's own renders and data sheets, and
-  are waiting on Chris to confirm. If he corrects one, change `plates.py` and
-  render again rather than adjusting the picture.
+  are waiting on Chris to confirm. If he corrects one, change `studio.py` and
+  `dark.py` and render again rather than adjusting the picture.
 - **The files.** `hero-strips.jpg` and `hero-strips-mobile.jpg` (two framings of
   the five best sellers, swapped in the stylesheet), `range-*.jpg` (3:2, one
   studio and one angle so they read as a set), `thumb-*.jpg` (the close views on
   the home page), `head-products.jpg` and `head-technical.jpg` (page openings).
+  The white pictures are white to the edge, so the stylesheet gives each a
+  hairline frame; without it they have no edge on a white page.
+- **Same names, new pictures.** A redrawn picture keeps its file name, so the
+  pages ask for it with a marker on the end (`range-ultra-sr.jpg?v=2`), and
+  for the stylesheet and script the same way (`style.css?v=2026-12-06.2`).
+  Without it a browser that already holds the old file goes on showing it.
+  Raise the marker whenever a picture, `style.css` or `app.js` changes.
 - **Not generated.** `head-about.jpg` is Chris's own photograph of Peel Castle.
   `acc-*.png` are the product photographs from the current website, copied
   across with his agreement. `team-*.jpg` are the same three photographs as
