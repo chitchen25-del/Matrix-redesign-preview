@@ -318,6 +318,66 @@ Product and team images are referenced by absolute
 not relative paths. Renaming or removing an image file breaks the live site even though
 the file sits right here in the repo.
 
+## Pictures — December 2026
+
+The product pictures are generated assets, like the share image. Regenerate
+them; never retouch one by hand.
+
+- **Where they come from.** `tools/pictures/` holds the generator. It builds
+  each cross-section from the locked profile rules (the project document
+  `MATRIX_PROFILE`: locator outline, PVC plateau and slope, Mylar, tape, the
+  yellow liner tab on the left, the real PVC colours) and renders it in
+  headless Chrome. `geom.py` is the shapes, `render.html` the renderer, `rt.py`
+  the driver, `heroimg.py` / `plates.py` / `heads.py` the scenes, and
+  `grade.py` writes the JPEGs. `svgs.py` cuts `profile-mark.svg` and
+  `profile-outline.svg` from the same outline.
+- **A strip is rigid.** Never draw one bending round an arc. The renders this
+  set replaced all did, which is why they were replaced.
+- **What is settled and what is not.** Phoenix+ follows the locked profile.
+  Phoenix XL (the same build on a 12mm base, "PHOENIX xl" on the locator),
+  Ultra-SR (PVC on 100 micron film on a 7mm base, cream locator printed with
+  its size) and Exceed Rubber (the cross-section already published on its page,
+  at 7.00 x 5.00mm) were drawn from Matrix's own renders and data sheets, and
+  are waiting on Chris to confirm. If he corrects one, change `plates.py` and
+  render again rather than adjusting the picture.
+- **The files.** `hero-strips.jpg` and `hero-strips-mobile.jpg` (two framings of
+  the five best sellers, swapped in the stylesheet), `range-*.jpg` (3:2, one
+  studio and one angle so they read as a set), `thumb-*.jpg` (the close views on
+  the home page), `head-products.jpg` and `head-technical.jpg` (page openings).
+- **Not generated.** `head-about.jpg` is Chris's own photograph of Peel Castle.
+  `acc-*.png` are the product photographs from the current website, copied
+  across with his agreement. `team-*.jpg` are the same three photographs as
+  before, cut to the square they are shown in (they were 4MB phone screenshots
+  shown at 70 pixels).
+- **Gone.** `hero.mp4` and `hero-poster.jpg` were removed in December 2026 on
+  Chris's instruction: the hero is a still now.
+- **Still pointing at the old pictures.** `brochure.html` and the four data
+  sheet PDFs reference `IMG_0340`-`IMG_0345` by absolute URL, so those files
+  stay in the repository until the brochure and data sheets are redone.
+
+## The four films
+
+Four short films made for Matrix's advertising sit on the site as posters, one
+per page, each where its subject is:
+
+| Page | Film | File |
+|---|---|---|
+| Home, after the order tracker | Still waiting on your matrix? (0:32) | `film-still-waiting.mp4` |
+| About, between the story and the team | The Isle of Man film (0:41, square) | `film-isle-of-man.mp4` |
+| News, above the posts | Racing into 2027 (0:28) | `film-racing-into-2027.mp4` |
+| Contact, under the form | Supplier let you down? (0:21) | `film-the-switch.mp4` |
+
+A `<video>` is only created when someone presses play (the handler is at the
+foot of `app.js`), so nothing downloads with the page and nothing plays sound
+uninvited; `navigateTo()` pauses a film on the way out. The markup is the same
+everywhere: a `.film-feature` with a `.film-copy` and a `.film`. The files are
+720-pixel copies of the campaign masters.
+
+Two things to keep in mind. *Racing into 2027* is a New Year greeting, so it
+wants taking off the News page once January has gone. And the music is licensed
+through Matrix's Epidemic Sound account: check that the licence covers use on
+the website before this goes to the live domain.
+
 ## Accessibility
 
 The additions block exists partly to fix what the original lacked: `:focus-visible`

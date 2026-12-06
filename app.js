@@ -192,6 +192,8 @@ document.addEventListener('keydown', e => {
 
 function navigateTo(pageId) {
   closeMobileNav();
+  // a film left playing would carry on, sound and all, behind the next page
+  document.querySelectorAll('.film video').forEach(v => { try { v.pause(); } catch (_) {} });
   document.querySelectorAll('.page-view').forEach(v => v.classList.remove('active-view'));
   const target = document.getElementById(`view-${pageId}`);
   // An unknown id falls back to home, so the metadata has to fall back with it
@@ -1573,12 +1575,8 @@ function calculateMatrix() {
    nothing for them — and a paused video off screen is wasted battery on a
    phone in a die shop. */
 function initFloorClips() {
-  /* The hero relies on the autoplay attribute alone, which browsers honour
-     inconsistently — iOS in particular wants an explicit call, and a silent
-     failure there is what left the hero as a flat navy block before. Asking
-     for it directly, and swallowing the rejection, is the reliable way. */
-  const hero = document.querySelector('.video-background-scaler video');
-  if (hero) { hero.muted = true; hero.play().catch(() => {}); }
+  /* The hero is a still picture now (December 2026), so there is nothing to
+     start there. Only the floor clips further down the page are video. */
 
   const vids = [...document.querySelectorAll('.floor-video')];
   if (!vids.length) return;
@@ -1632,6 +1630,39 @@ window.addEventListener('DOMContentLoaded', async () => {
         'That link has expired or has already been used. Call us and we will send a new one.';
     }
   }
+});
+
+/* ---------------------------------------------------------------------
+   THE JANUARY FILMS (home)
+   A poster and a play button until someone asks for the film. Only then is
+   a <video> made, so nothing downloads with the page and nothing ever plays
+   sound uninvited. Starting one film pauses the other.
+--------------------------------------------------------------------- */
+document.addEventListener('click', function (e) {
+  const btn = e.target && e.target.closest ? e.target.closest('.film-frame[data-film]') : null;
+  if (!btn) return;
+  document.querySelectorAll('.film video').forEach(v => { try { v.pause(); } catch (_) {} });
+  const fig = btn.closest('.film');
+  const frame = document.createElement('div');
+  frame.className = 'film-frame';
+  const v = document.createElement('video');
+  v.src = btn.getAttribute('data-film');
+  v.controls = true;
+  v.playsInline = true;
+  v.setAttribute('playsinline', '');
+  v.preload = 'auto';
+  const poster = btn.querySelector('img');
+  if (poster) v.poster = poster.currentSrc || poster.src;
+  v.setAttribute('aria-label', (btn.getAttribute('aria-label') || '').replace(/^Play the film /, ''));
+  v.addEventListener('play', function () {
+    document.querySelectorAll('.film video').forEach(o => { if (o !== v) { try { o.pause(); } catch (_) {} } });
+  });
+  frame.appendChild(v);
+  btn.replaceWith(frame);
+  if (fig) fig.classList.add('is-playing');
+  const p = v.play();
+  if (p && p.catch) p.catch(function () {});   // if the browser will not start it, the controls are there
+  v.focus({ preventScroll: true });
 });
 
 Object.assign(window, {

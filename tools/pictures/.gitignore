@@ -1,0 +1,5 @@
+cache/
+out/
+__pycache__/
+*.npy
+geom_check.png

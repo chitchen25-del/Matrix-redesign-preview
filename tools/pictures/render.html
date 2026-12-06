@@ -1,0 +1,312 @@
+<!doctype html><meta charset="utf-8"><canvas id="c" width="16" height="16"></canvas>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float; precision highp int; precision highp sampler2DArray;
+#define MAXS 12
+#define MAXL 8
+#define NL 6
+out vec4 fragColor;
+uniform vec2 uRes; uniform int uFrame; uniform int uAux;
+uniform vec3 uCamPos, uCamR, uCamU, uCamF; uniform float uTanFov, uFocus, uLens;
+uniform int uN;
+uniform vec4 uP0[MAXS], uP1[MAXS], uP2[MAXS], uP3[MAXS], uP4[MAXS], uP5[MAXS], uP6[MAXS], uP7[MAXS];
+uniform vec4 uExt[MAXL];
+uniform sampler2DArray uSdf, uDecal;
+uniform vec3 uLPos[NL], uLU[NL], uLV[NL], uLE[NL]; uniform float uLVis[NL], uLDif[NL];
+uniform vec3 uFloorCol, uBgTop, uBgBot, uAmbSky, uAmbGnd; uniform vec4 uFloor;   // rough, F0, fog distance, fog power
+uniform float uSteps, uShadowMode, uExposure, uClamp, uFloorLights; uniform vec4 uGlow, uGlowB, uBars, uBarsI;
+
+// ---------------------------------------------------------------- random
+uvec3 pcg3d(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
+vec3 h3; int hcount;
+const vec2 GR[6]=vec2[6](vec2(0.7548776662466927,0.5698402909980532),vec2(0.8191725134,0.6710436067),vec2(0.5497004779,0.8566748839),vec2(0.7338918566,0.6287067210),vec2(0.5385972572,0.4142135624),vec2(0.3819660113,0.7071067812));
+vec2 rnd2(){ // low-discrepancy in the sample index (a different lattice per use), decorrelated per pixel
+  hcount++; vec3 r=vec3(pcg3d(uvec3(gl_FragCoord.xy, uint(hcount)*7919u)))/4294967296.0;
+  vec2 g=GR[hcount%6]*float(uFrame); return fract(r.xy+g);
+}
+
+// ---------------------------------------------------------------- 2D pieces
+float sdBox2(vec2 p, vec2 c, vec2 h){ vec2 d=abs(p-c)-h; return length(max(d,0.0))+min(max(d.x,d.y),0.0); }
+float smax(float a,float b,float k){ float h=max(k-abs(a-b),0.0)/k; return max(a,b)+h*h*k*0.25; }
+float sdTex(vec2 p,int layer){
+  vec4 e=uExt[layer]; vec2 c=0.5*(e.xy+e.zw), hs=0.5*(e.zw-e.xy);
+  float db=sdBox2(p,c,hs-0.02);
+  if(db>0.0) return db+0.18;
+  vec2 uv=(p-e.xy)/(e.zw-e.xy);
+  return textureLod(uSdf,vec3(uv,float(layer)),0.0).r;
+}
+// matrix strip components. p: x across, y up, y=0 plateau top
+float sdPVC(vec2 p, vec4 P1, vec4 P2){
+  float b=P1.y, hh=P1.z, c=P1.w, pl=c+P2.w; float x=abs(p.x);
+  vec2 n=normalize(vec2(hh-0.05, b-pl));
+  float d=smax(p.y, dot(vec2(x-pl,p.y),n), 0.06);
+  d=smax(d, c-x, 0.03); d=max(d, x-b); d=max(d, -hh-p.y);
+  return d;
+}
+float sdLayers(vec2 p, vec4 P1, vec4 P2, out int which){
+  float b=P1.y, hh=P1.z, ov=P2.z, tm=P2.y>=100.0?0.100:0.075;     // film thickness: 100 micron on Ultra-SR
+  float my=sdBox2(p, vec2(0.0,-hh-0.5*tm), vec2(b,0.5*tm));
+  float tp=sdBox2(p, vec2(0.0,-hh-tm-0.05), vec2(b,0.05));
+  float ln=sdBox2(p, vec2(-0.5*ov,-hh-tm-0.14), vec2(b+0.5*ov,0.04));
+  which=3; float d=my; if(tp<d){d=tp;which=4;} if(ln<d){d=ln;which=5;} return d;
+}
+int layerOf(vec4 P2){ return int(mod(P2.y,100.0)+0.5); }
+float sdObj(int i, vec2 p){
+  vec4 P1=uP1[i], P2=uP2[i];
+  if(P1.x>0.5) return sdTex(p, layerOf(P2));
+  int w; float d=min(sdPVC(p,P1,P2), sdLayers(p,P1,P2,w));
+  return min(d, sdTex(p, layerOf(P2)));
+}
+int matOf(int i, vec2 p){
+  vec4 P1=uP1[i], P2=uP2[i];
+  if(P1.x>0.5) return 6;
+  int w; float dl=sdLayers(p,P1,P2,w); float dp=sdPVC(p,P1,P2); float dt=sdTex(p,layerOf(P2));
+  int m=1; float d=dt; if(dp<d){d=dp;m=2;} if(dl<d){m=w;} return m;
+}
+void boundsOf(int i, out vec3 bmin, out vec3 bmax){
+  vec4 P1=uP1[i], P2=uP2[i];
+  if(P1.x>0.5){ vec4 e=uExt[layerOf(P2)]; bmin=vec3(e.x+0.15,-0.001,-P2.x); bmax=vec3(e.z-0.15,e.w-0.15,0.0); }
+  else { bmin=vec3(-P1.y-P2.z-0.01,-P1.z-0.30,-P2.x); bmax=vec3(P1.y+0.01,2.96,0.0); }
+}
+vec3 toLocal(int i, vec3 p){ vec4 A=uP0[i]; p-=vec3(A.x,A.y,A.z); float c=cos(A.w), s=sin(A.w); return vec3(c*p.x-s*p.z, p.y, s*p.x+c*p.z); }
+vec3 toLocalD(int i, vec3 d){ float c=cos(uP0[i].w), s=sin(uP0[i].w); return vec3(c*d.x-s*d.z, d.y, s*d.x+c*d.z); }
+vec3 toWorldD(int i, vec3 d){ float c=cos(uP0[i].w), s=sin(uP0[i].w); return vec3(c*d.x+s*d.z, d.y, -s*d.x+c*d.z); }
+
+// ---------------------------------------------------------------- ray vs prism (2D sphere tracing of the cross-section)
+bool hitObj(int i, vec3 ro, vec3 rd, float tmax, int steps, out float t, out vec3 nl, out vec3 lp){
+  vec3 o=toLocal(i,ro), d=toLocalD(i,rd); vec3 bmin,bmax; boundsOf(i,bmin,bmax);
+  vec3 inv=1.0/(d+vec3(equal(d,vec3(0.0)))*1e-9); vec3 t0=(bmin-o)*inv, t1=(bmax-o)*inv; vec3 tn=min(t0,t1), tf=max(t0,t1);
+  float tN=max(max(tn.x,tn.y),tn.z), tF=min(min(tf.x,tf.y),min(tf.z,tmax));
+  if(tN>tF||tF<0.0) return false;
+  float tt=max(tN,0.0); float s=max(length(d.xy),1e-5); vec3 p=o+d*tt; float dist=sdObj(i,p.xy);
+  if(tN>0.0 && tn.z>=max(tn.x,tn.y) && dist<0.0){ t=tt; nl=vec3(0.0,0.0,-sign(d.z)); lp=p; return true; }
+  for(int k=0;k<steps;k++){
+    float eps=0.0010+0.00025*tt;
+    if(dist<eps){
+      vec2 e=vec2(0.008,0.0);
+      vec2 g=vec2(sdObj(i,p.xy+e.xy)-sdObj(i,p.xy-e.xy), sdObj(i,p.xy+e.yx)-sdObj(i,p.xy-e.yx));
+      t=tt; nl=vec3(normalize(g+1e-9),0.0); lp=p; return true;
+    }
+    tt+=dist/s; if(tt>tF) return false; p=o+d*tt; dist=sdObj(i,p.xy);
+  }
+  return false;
+}
+struct Hit{ float t; vec3 n; int obj; int mat; vec3 lp; bool cap; };
+bool trace(vec3 ro, vec3 rd, float tmax, int steps, bool lights, out Hit h, out vec3 Le){
+  h.t=tmax; h.obj=-1; h.mat=0; h.cap=false; Le=vec3(0.0); bool any=false;
+  if(rd.y<0.0){ float tf=-ro.y/rd.y; if(tf>0.0&&tf<h.t){ h.t=tf; h.n=vec3(0,1,0); h.obj=-2; h.mat=7; h.lp=ro+rd*tf; any=true; } }
+  for(int i=0;i<uN;i++){
+    float t; vec3 nl, lp;
+    if(hitObj(i,ro,rd,h.t,steps,t,nl,lp)){ h.t=t; h.n=toWorldD(i,nl); h.obj=i; h.lp=lp; h.cap=abs(nl.z)>0.5; any=true; }
+  }
+  if(h.obj>=0) h.mat=matOf(h.obj, h.lp.xy);
+  if(lights){
+    for(int k=0;k<NL;k++){
+      vec3 N=normalize(cross(uLU[k],uLV[k])); float dn=dot(rd,N); if(abs(dn)<1e-5) continue;
+      float tl=dot(uLPos[k]-ro,N)/dn; if(tl<=0.0||tl>=h.t) continue;
+      vec3 q=ro+rd*tl-uLPos[k]; float a=dot(q,uLU[k])/dot(uLU[k],uLU[k]), b=dot(q,uLV[k])/dot(uLV[k],uLV[k]);
+      float m=smoothstep(1.0,0.82,abs(a))*smoothstep(1.0,0.82,abs(b));
+      if(m>0.0){ Le+=uLE[k]*m*uLVis[k]; }
+    }
+  }
+  return any;
+}
+bool occluded(vec3 ro, vec3 rd, float tmax){
+  for(int i=0;i<uN;i++){ float t; vec3 nl, lp; if(hitObj(i,ro,rd,tmax,40,t,nl,lp)) return true; }
+  return false;
+}
+
+// ---------------------------------------------------------------- materials
+struct Mat{ vec3 alb; float rough; float f0; float coat; float sheen; };
+float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y); }
+float decalAt(int i, vec3 lp, vec3 nl, float tview){
+  vec4 P4=uP4[i], P5=uP5[i]; if(P4.w<0.0) return 0.0;
+  float len=P5.x, hgt=P5.y, first=P5.z, gap=P5.w; float u,v;
+  if(uP1[i].x>0.5){                       // rubber: print on the +x side face
+    if(nl.x<0.35) return 0.0; float yc=uP7[i].x; v=(yc+0.5*hgt-lp.y)/hgt; float zz=-lp.z-first; float k=floor(zz/gap); u=(zz-k*gap)/len;
+  } else {
+    vec2 A,B; float sgn=uP7[i].y;        // which flank carries the print (+1 right, -1 left)
+    if(sgn>0.0){ A=vec2(0.7604,2.9396); B=vec2(1.3761,1.0879); if(nl.x<0.5) return 0.0; }
+    else { A=vec2(-0.7581,2.9396); B=vec2(-1.3298,1.0879); if(nl.x>-0.5) return 0.0; }
+    vec2 ab=B-A; float L=length(ab); float sdist=dot(lp.xy-A,ab)/L;         // 0 at tower top, L at shoulder
+    float perp=abs(dot(lp.xy-A, vec2(-ab.y,ab.x))/L); if(perp>0.08) return 0.0;
+    v=(sdist-(0.5*L-0.5*hgt))/hgt;
+    float zz=-lp.z-first; float k=floor(zz/gap); float w=(zz-k*gap)/len; u=sgn>0.0?w:1.0-w;
+    if(w<0.0||w>1.0) return 0.0;
+  }
+  if(u<0.0||u>1.0||v<0.0||v>1.0) return 0.0;
+  float texel=float(textureSize(uDecal,0).x)/len;                 // texels per mm
+  float lod=clamp(log2(max(tview*uTanFov*2.0/uRes.y*texel,1.0)),0.0,6.0);
+  return textureLod(uDecal, vec3(u,v,P4.w), lod).r;
+}
+Mat material(Hit h, float tview){
+  Mat m; m.coat=0.0; m.sheen=0.0;
+  if(h.mat==7){ m.alb=uFloorCol; m.rough=uFloor.x; m.f0=uFloor.y; return m; }
+  int i=h.obj; vec3 lp=h.lp;
+  if(h.mat==2){ m.alb=uP3[i].rgb; float st=vnoise(vec2(lp.x*38.0,lp.z*0.25)); m.rough=0.30+0.10*st; m.f0=0.045; m.coat=uP3[i].w;
+    if(h.cap){ m.rough=0.6; m.coat=0.0; m.alb*=0.92; } }
+  else if(h.mat==1){ m.alb=uP4[i].rgb*(0.97+0.06*vnoise(vec2(lp.x*60.0+lp.y*60.0,lp.z*2.0))); m.rough=0.62; m.f0=0.04; m.sheen=0.25;
+    float ink=decalAt(i,lp,h.cap?vec3(0.0):vec3(sign(lp.x)*1.0,0.0,0.0),tview); m.alb=mix(m.alb,uP6[i].rgb,ink*uP6[i].a); }
+  else if(h.mat==3){ m.alb=vec3(0.72,0.79,0.85); m.rough=0.2; m.f0=0.05; }
+  else if(h.mat==4){ m.alb=vec3(0.84,0.81,0.72); m.rough=0.5; m.f0=0.04; }
+  else if(h.mat==5){ m.alb=vec3(0.913,0.558,0.0091); m.rough=0.45; m.f0=0.04; }
+  else { // rubber
+    float pores=vnoise(lp.xy*42.0+lp.z*3.1)*vnoise(vec2(lp.z*37.0,lp.x*29.0+lp.y*31.0));
+    m.alb=uP3[i].rgb*(0.93+0.09*pores); m.rough=0.78; m.f0=0.035; m.sheen=0.15;
+    float ink=decalAt(i,lp,h.cap?vec3(0.0):toLocalD(i,h.n),tview); m.alb=mix(m.alb,uP6[i].rgb,ink*uP6[i].a);
+  }
+  return m;
+}
+vec3 bg(vec3 d){ float k=clamp(d.y*1.6+0.08,0.0,1.0); return mix(uBgBot,uBgTop,pow(k,0.7)); }
+// what the gloss sees where it sees nothing else: a soft band of light low behind the set (uGlowB = from, full, full, to; in sin(elevation))
+vec3 envR(vec3 d, float barsOn){ float e=d.y; float band=smoothstep(uGlowB.x,uGlowB.y,e)*(1.0-smoothstep(uGlowB.z,uGlowB.w,e)); float az=pow(max(-d.z,0.0),uGlow.w);
+  // two thin bars of light: placed so that only the rounded edges of the PVC can mirror them
+  float b1=1.0-smoothstep(uBars.y*0.5,uBars.y,abs(e-uBars.x)), b2=1.0-smoothstep(uBars.w*0.5,uBars.w,abs(e-uBars.z));
+  return bg(d)+uGlow.rgb*band*az+vec3(1.0,1.0,1.05)*(b1*uBarsI.x+b2*uBarsI.y)*step(0.0,-d.z)*barsOn; }
+float aoOwn(Hit h, vec3 p){
+  float ao=1.0;
+  if(h.obj>=0){ int i=h.obj; vec3 nl=toLocalD(i,h.n); float occ=0.0, w=1.0;
+    for(int k=1;k<=5;k++){ float r=0.07*float(k)*float(k)*0.55; vec3 q=h.lp+nl*r; float d=h.cap?r:min(sdObj(i,q.xy), q.y+uP0[i].y); // floor under the strip also occludes
+      occ+=w*max(r-d,0.0)/r; w*=0.72; }
+    ao=clamp(1.0-0.55*occ,0.0,1.0);
+  }
+  return ao;
+}
+float aoFloor(vec3 p){
+  float ao=1.0;
+  for(int i=0;i<uN;i++){ vec3 q=toLocal(i,p+vec3(0.0,0.25,0.0)); if(q.z>0.3||q.z<-uP2[i].x-0.3) continue; float d=sdObj(i,q.xy); float ez=min(-q.z,q.z+uP2[i].x); d=max(d,-ez+0.0); ao=min(ao,clamp(0.30+d/1.6,0.0,1.0)); }
+  return ao;
+}
+vec3 ambient(vec3 n){ return mix(uAmbGnd,uAmbSky,n.y*0.5+0.5); }
+vec3 cosDir(vec3 n, vec2 r){ float a=6.2831853*r.x; float z=sqrt(1.0-r.y); float s=sqrt(r.y); vec3 t=normalize(abs(n.y)<0.99?cross(n,vec3(0,1,0)):cross(n,vec3(1,0,0))); vec3 b=cross(n,t); return normalize(t*cos(a)*s+b*sin(a)*s+n*z); }
+vec3 direct(vec3 p, vec3 n, bool shadows, vec3 v, float rough, float f0, out vec3 spec){
+  vec3 sum=vec3(0.0); spec=vec3(0.0);
+  for(int k=0;k<NL;k++){
+    if(uLDif[k]<=0.0) continue;                       // a light that only shows in the gloss
+    vec2 r=rnd2()*2.0-1.0; vec3 q=uLPos[k]+uLU[k]*r.x+uLV[k]*r.y; vec3 L=q-p; float d2=dot(L,L); float dl=sqrt(d2); L/=dl;
+    float nl=dot(n,L); if(nl<=0.0) continue;
+    vec3 N=normalize(cross(uLU[k],uLV[k])); float cl=abs(dot(N,L)); float area=4.0*length(uLU[k])*length(uLV[k]);
+    float vis=1.0; if(shadows && occluded(p,L,dl-0.01)) vis=0.0;
+    float G=cl*area/d2*vis*uLDif[k];
+    sum+=uLE[k]*nl*G/3.14159265;
+    if(rough>0.5){ vec3 hv=normalize(L+v); float nh=max(dot(n,hv),0.0), nv=max(dot(n,v),0.05); float a=rough*rough; float a2=a*a; float dd=nh*nh*(a2-1.0)+1.0; float D=a2/(3.14159265*dd*dd);
+      float F=f0+(1.0-f0)*pow(1.0-max(dot(v,hv),0.0),5.0); float kk=(rough+1.0)*(rough+1.0)/8.0; float Gs=(nl/(nl*(1.0-kk)+kk))*(nv/(nv*(1.0-kk)+kk));
+      spec+=uLE[k]*D*F*Gs/(4.0*nv)*G; }
+  }
+  return sum;
+}
+vec3 shadeSimple(Hit h, vec3 p, float tview){   // what a reflection sees
+  Mat m=material(h,tview); float ao=(h.mat==7)?aoFloor(p):aoOwn(h,p);
+  vec3 sp; vec3 c=m.alb*(ambient(h.n)*ao + direct(p+h.n*0.01,h.n,false,vec3(0.0,1.0,0.0),0.0,0.04,sp)*0.85*mix(0.55,1.0,ao));
+  return c;
+}
+void main(){
+  hcount=0;
+  vec2 j=rnd2(); vec2 px=(gl_FragCoord.xy+j-0.5*uRes)/(0.5*uRes.y)*uTanFov;
+  vec3 rd=normalize(uCamF+px.x*uCamR+px.y*uCamU); vec3 ro=uCamPos;
+  if(uLens>0.0){ vec2 l=rnd2(); float a=6.2831853*l.x, r=uLens*sqrt(l.y); vec3 fp=ro+rd*(uFocus/dot(rd,uCamF)); ro+=uCamR*(cos(a)*r)+uCamU*(sin(a)*r); rd=normalize(fp-ro); }
+  Hit h; vec3 Le; bool any=trace(ro,rd,6000.0,int(uSteps),false,h,Le);
+  if(uAux==1){ fragColor=vec4(any?h.t:1e6, float(h.obj), float(h.mat), 1.0); return; }
+  vec3 col;
+  if(!any){ col=bg(rd); }
+  else {
+    vec3 p=ro+rd*h.t; vec3 n=h.n; if(dot(n,rd)>0.0) n=-n;
+    Mat m=material(h,h.t); float ao=(h.mat==7)?aoFloor(p):aoOwn(h,p);
+    vec3 pb=p+n*0.006;
+    vec3 v=-rd; float nv=clamp(dot(n,v),0.0,1.0); vec3 lspec;
+    vec3 dif=m.alb*(ambient(n)*ao + direct(pb,n,uShadowMode>0.5,v,m.rough,m.f0,lspec));
+    // reflection (glossy materials follow the mirror lobe; matte ones took their sheen from the lights above)
+    vec2 r2=rnd2(); bool coat=m.coat>0.0 && rnd2().x<0.5; float rough=coat?0.05:m.rough; float f0=coat?0.04:m.f0;
+    float a2=rough*rough; float th=atan(a2*sqrt(r2.x)/sqrt(max(1.0-r2.x,1e-4))); float ph=6.2831853*r2.y;
+    vec3 t1=normalize(abs(n.y)<0.99?cross(n,vec3(0,1,0)):cross(n,vec3(1,0,0))); vec3 b1=cross(n,t1);
+    vec3 hh=normalize(n*cos(th)+(t1*cos(ph)+b1*sin(ph))*sin(th)); vec3 rr=reflect(rd,hh);
+    vec3 spec=lspec;
+    if(m.rough<=0.5 && dot(rr,n)>0.0){
+      float F=f0+(1.0-f0)*pow(1.0-clamp(dot(v,hh),0.0,1.0),5.0);
+      Hit h2; vec3 Le2; bool any2=trace(pb,rr,3000.0,48,true,h2,Le2);
+      vec3 rc; if(any2){ vec3 p2=pb+rr*h2.t; rc=shadeSimple(h2,p2,h.t+h2.t); } else rc=bg(rr)+(envR(rr,(h.mat==7)?0.0:1.0)-bg(rr))*((h.mat==7)?uFloorLights:1.0);
+      rc+=Le2*((h.mat==7)?uFloorLights:1.0);
+      float wgt=(m.coat>0.0)?(coat?2.0*m.coat:2.0):1.0;
+      spec=rc*F*wgt*mix(1.0,ao,0.7);
+    }
+    col=dif*(1.0-m.f0)+spec + m.sheen*m.alb*pow(1.0-nv,3.0)*ambient(n)*0.6;
+    if(h.mat==7){ float fog=1.0-exp(-pow(h.t/uFloor.z,2.0)); col=mix(col,bg(vec3(rd.x,0.02,rd.z)),fog); }
+  }
+  col=min(col,vec3(uClamp));
+  fragColor=vec4(col*uExposure,1.0);
+}
+</script>
+<script>
+const VS=`#version 300 es
+in vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }`;
+const cv=document.getElementById('c');
+const gl=cv.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear');
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;}
+let prog=null, U={}, W=0,H=0, accTex=null, accFbo=null, auxTex=null, auxFbo=null;
+function build(){
+  prog=gl.createProgram(); gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,document.getElementById('fs').textContent));
+  gl.bindAttribLocation(prog,0,'p'); gl.linkProgram(prog); if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog));
+  const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+}
+function u(n){ if(!(n in U))U[n]=gl.getUniformLocation(prog,n); return U[n]; }
+function target(w,h){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('fbo'); return [t,f]; }
+async function bin(url){ const r=await fetch(url); return await r.arrayBuffer(); }
+let sdfTex=null, decTex=null, texKey='';
+async function loadTextures(cfg){
+  const key=cfg.sdf.url+cfg.decal.url+cfg.texver; if(key===texKey) return; texKey=key;
+  const s=new Float32Array(await bin(cfg.sdf.url)); sdfTex=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,sdfTex);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.R32F,cfg.sdf.w,cfg.sdf.h,cfg.sdf.n,0,gl.RED,gl.FLOAT,s);
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,v);
+  const d=new Uint8Array(await bin(cfg.decal.url)); decTex=gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY,decTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.R8,cfg.decal.w,cfg.decal.h,cfg.decal.n,0,gl.RED,gl.UNSIGNED_BYTE,d); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,v);
+}
+function setUniforms(cfg){
+  gl.useProgram(prog);
+  gl.uniform2f(u('uRes'),W,H);
+  for(const [k,v] of Object.entries(cfg.u)){
+    const loc=u(k); if(loc===null) continue;
+    if(typeof v==='number') gl.uniform1f(loc,v);
+    else if(v.length===2) gl.uniform2fv(loc,v); else if(v.length===3) gl.uniform3fv(loc,v); else if(v.length===4) gl.uniform4fv(loc,v);
+  }
+  for(const [k,v] of Object.entries(cfg.ui||{})) gl.uniform1i(u(k),v);
+  for(const [k,v] of Object.entries(cfg.arr4||{})) gl.uniform4fv(u(k+'[0]'),new Float32Array(v.flat()));
+  for(const [k,v] of Object.entries(cfg.arr3||{})) gl.uniform3fv(u(k+'[0]'),new Float32Array(v.flat()));
+  for(const [k,v] of Object.entries(cfg.arr1||{})) gl.uniform1fv(u(k+'[0]'),new Float32Array(v));
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,sdfTex); gl.uniform1i(u('uSdf'),0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY,decTex); gl.uniform1i(u('uDecal'),1);
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function pass(fbo,frame,aux,tile){
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.viewport(0,0,W,H); gl.uniform1i(u('uFrame'),frame); gl.uniform1i(u('uAux'),aux);
+  gl.enable(gl.SCISSOR_TEST);
+  for(let y=0;y<H;y+=tile) for(let x=0;x<W;x+=tile){ gl.scissor(x,y,Math.min(tile,W-x),Math.min(tile,H-y)); gl.drawArrays(gl.TRIANGLES,0,3); gl.finish(); await sleep(0); }
+  gl.disable(gl.SCISSOR_TEST);
+}
+async function post(name,arr){ await fetch('/save?name='+encodeURIComponent(name),{method:'POST',body:arr}); }
+window.STATUS={frame:0,ms:0};
+async function run(cfg){
+  if(!prog) build();
+  await loadTextures(cfg);
+  W=cfg.w; H=cfg.h; [accTex,accFbo]=target(W,H); [auxTex,auxFbo]=target(W,H);
+  setUniforms(cfg);
+  const t0=performance.now();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,accFbo); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.BLEND); await pass(auxFbo,0,1,cfg.tile);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  for(let f=0;f<cfg.spp;f++){ await pass(accFbo,f,0,cfg.tile); window.STATUS={frame:f+1,ms:performance.now()-t0}; }
+  gl.disable(gl.BLEND);
+  const out=new Float32Array(W*H*4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,accFbo); gl.readPixels(0,0,W,H,gl.RGBA,gl.FLOAT,out); await post(cfg.name+'.acc',out);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,auxFbo); gl.readPixels(0,0,W,H,gl.RGBA,gl.FLOAT,out); await post(cfg.name+'.aux',out);
+  gl.deleteTexture(accTex); gl.deleteFramebuffer(accFbo); gl.deleteTexture(auxTex); gl.deleteFramebuffer(auxFbo);
+  return {ms:performance.now()-t0};
+}
+window.run=run; window.READY=true;
+</script>

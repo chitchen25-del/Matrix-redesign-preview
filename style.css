@@ -2013,3 +2013,239 @@ ol.guide-step-grid { list-style: none; counter-reset: step; }
   .prod-row { grid-template-columns: 1fr; gap: 1.25rem; }
   .prod-row:nth-child(even) .pr-media { order: 0; }
 }
+
+
+/* =========================================================================
+   DECEMBER 2026 — PICTURES
+   The words and the layout were already doing their job; the pictures were
+   not. Everything below replaces a picture or adds one, and nothing else.
+   Product renders are built from the locked profile (see MATRIX_PROFILE),
+   straight, in the real PVC colours, in one studio so they read as a set.
+   ========================================================================= */
+
+/* --- hero: the five best sellers on a dark floor ------------------------- */
+.hero-art {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: #070c22 url('hero-strips.jpg') center bottom / max(100%, 1280px) auto no-repeat;
+}
+/* A still, but not a dead one: the picture drifts in by a few per cent and
+   back, slowly enough that nobody watches it happen. */
+.hero-art { transform-origin: 50% 100%; animation: hero-drift 26s ease-in-out infinite alternate; }
+@keyframes hero-drift { from { transform: scale(1); } to { transform: scale(1.04); } }
+@media (max-width: 920px) { .hero-art { transform-origin: 50% 0; } }
+@media (prefers-reduced-motion: reduce) { .hero-art { animation: none; } }
+
+/* The picture carries its own darkness where the words sit, so the overlay
+   only has to steady the left-hand column. */
+.hero-video-overlay {
+  background: linear-gradient(90deg, rgba(7,12,34,.62) 0%, rgba(7,12,34,.34) 46%, rgba(7,12,34,0) 72%);
+}
+/* Room at the foot of the hero for the strip ends to be seen whole. */
+.hero-main.hero-video-wrap {
+  background-color: #070c22; border-bottom: none; align-items: flex-start;
+  padding-top: clamp(3rem, 4.6vw, 4.25rem);
+  padding-bottom: clamp(180px, 16.5vw, 270px);
+}
+@media (min-width: 921px) {
+  /* the paragraph and buttons were centred under a left-aligned headline */
+  .hero-copy .hero-p { margin-left: 0; margin-right: 0; }
+  .hero-copy .hero-actions { justify-content: flex-start; }
+  .hero-split { align-items: center; }
+}
+@media (max-width: 920px) {
+  /* stacked: the strips come in across the top, above the headline */
+  .hero-art {
+    background: #070c22 url('hero-strips-mobile.jpg') center top / 100% auto no-repeat;
+  }
+  .hero-video-overlay { background: none; }
+  .hero-main.hero-video-wrap { padding-top: calc(54vw + 1rem); padding-bottom: clamp(3rem, 8vw, 5rem); }
+}
+
+/* --- the range pictures: one studio, one angle, shown whole ---------------- */
+.pr-media img {
+  height: auto; aspect-ratio: 3 / 2; object-position: center;
+  background: #0b1130;
+}
+.pr-tag { top: .65rem; left: .65rem; background: rgba(255,255,255,.94); }
+.detail-gallery-main,
+.detail-gallery-main.dark-hero {
+  height: auto; aspect-ratio: 3 / 2; background: #0b1130;
+}
+
+/* --- home: a close view of each profile beside its row --------------------- */
+.range-list li { grid-template-columns: auto clamp(116px, 13vw, 172px) 1fr auto auto; }
+.rl-thumb {
+  display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover;
+  border-radius: var(--radius-md); align-self: center; background: #0b1130;
+  transition: transform .5s cubic-bezier(.25,1,.5,1);
+}
+.range-list li:hover .rl-thumb { transform: scale(1.03); }
+.range-list .rl-body { align-self: center; }
+@media (max-width: 760px) {
+  /* picture on the left, words on the right, like any sensible list */
+  .range-list li {
+    grid-template-columns: 96px 1fr; column-gap: 1rem; row-gap: .1rem; align-items: start;
+  }
+  .rl-thumb { grid-column: 1; grid-row: 1 / span 3; align-self: start; margin-top: .2rem; }
+  .range-list .rn { grid-column: 2; grid-row: 1; padding-top: 0; }
+  .range-list .rl-body { grid-column: 2; grid-row: 2; align-self: start; }
+  .range-list .rl-meta { grid-column: 2; grid-row: 3; padding-top: .4rem; white-space: normal; }
+}
+
+/* --- page openings ----------------------------------------------------------
+   The band was flat navy with a faint diagonal standing in for "the profile
+   geometry". It now carries the real cross-section in line, and three of the
+   openings carry a picture: the range, the island, and the cut end. */
+.page-hero {
+  background: var(--matrix-navy-dark) url('profile-outline.svg')
+              right clamp(-3rem, 3vw, 4rem) bottom / auto 82% no-repeat;
+}
+.page-hero > .container { position: relative; z-index: 1; }
+@media (max-width: 820px) {
+  .page-hero { background-size: auto 58%; background-position: right -9rem bottom; }
+}
+
+.page-hero.ph-art { background-image: none; }
+.page-hero.ph-art::after { display: none; }
+.page-hero.ph-art::before {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0;
+  width: min(56%, 860px);
+  background: center / cover no-repeat;
+  -webkit-mask-image: linear-gradient(98deg, transparent 6%, #000 44%);
+          mask-image: linear-gradient(98deg, transparent 6%, #000 44%);
+}
+.page-hero.ph-products::before  {
+  background-image: url('head-products.jpg'); width: min(62%, 940px);
+  -webkit-mask-image: linear-gradient(98deg, transparent 2%, #000 30%);
+          mask-image: linear-gradient(98deg, transparent 2%, #000 30%);
+}
+.page-hero.ph-about::before     { background-image: url('head-about.jpg'); background-position: 58% 50%; }
+.page-hero.ph-technical::before { background-image: url('head-technical.jpg'); }
+.page-hero.ph-art .section-head { max-width: min(660px, 56%); }
+@media (max-width: 820px) {
+  /* stacked: the words, then the picture across the foot of the band */
+  .page-hero.ph-art { padding-bottom: calc(50vw + 1.25rem); }
+  .page-hero.ph-art::before,
+  .page-hero.ph-products::before {
+    top: auto; width: 100%; height: 54vw;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 46%);
+            mask-image: linear-gradient(180deg, transparent 0, #000 46%);
+  }
+  .page-hero.ph-art .section-head { max-width: none; }
+}
+
+/* --- order tracking: the stage markers are the profile itself --------------
+   One shape, cut from the same outline as the renders. Colour still carries
+   the state, so nothing about what a stage means has changed. */
+.track-demo li { grid-template-columns: 42px 1fr; }
+.td-dot {
+  width: 42px; height: 26px; border: none; border-radius: 0; margin-top: -3px;
+  background: var(--border-medium);
+  -webkit-mask: url('profile-mark.svg') center / contain no-repeat;
+          mask: url('profile-mark.svg') center / contain no-repeat;
+}
+.td-done .td-dot { background: var(--matrix-navy); border: none; }
+.td-now .td-dot { background: var(--matrix-red); border: none; box-shadow: none; }
+.track-demo li:not(:last-child)::after { left: 20px; top: 36px; bottom: -6px; }
+.track-demo li.td-now::before {
+  content: ""; position: absolute; left: -9px; top: -1px; width: 60px; height: 48px;
+  background: radial-gradient(closest-side, rgba(232,64,40,.20), rgba(232,64,40,0));
+  animation: td-glow 2.6s ease-in-out infinite;
+}
+@keyframes td-glow { 0%, 100% { opacity: .35; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .track-demo li.td-now::before { animation: none; opacity: .8; } }
+
+/* the same marker on a customer's real orders in the hub */
+.stage-track .dot {
+  width: 30px; height: 19px; border-radius: 0; margin: 0 auto 6px;
+  -webkit-mask: url('profile-mark.svg') center / contain no-repeat;
+          mask: url('profile-mark.svg') center / contain no-repeat;
+}
+.stage-track li.current .dot { box-shadow: none; transform: scale(1.22); }
+.stage-track li::before { top: 9px; }
+@media (max-width: 560px) {
+  .stage-track .dot { width: 24px; height: 15px; margin-bottom: 5px; }
+  .stage-track li::before { top: 7px; }
+}
+
+/* --- the four films ----------------------------------------------------------
+   One film each on Home, About, News and Contact, where its subject is. Always
+   a poster and a play button first: nothing downloads and nothing makes a noise
+   unless it is asked to. Three are portrait (4:5); the Isle of Man film is square. */
+.films { background: var(--bg-light); padding: clamp(4rem, 9vw, 8rem) 0; border-top: 1px solid var(--border-subtle); }
+.film-feature {
+  display: grid; grid-template-columns: minmax(0, 33rem) minmax(0, 360px);
+  justify-content: start; gap: clamp(2rem, 7vw, 6.5rem); align-items: center;
+}
+.film-feature.film-first { grid-template-columns: minmax(0, 360px) minmax(0, 33rem); }
+.film-feature.is-square { grid-template-columns: minmax(0, 33rem) minmax(0, 440px); }
+.film-feature.film-first.is-square { grid-template-columns: minmax(0, 440px) minmax(0, 33rem); }
+.film-copy .section-eyebrow { display: block; margin-bottom: .6rem; }
+.film-copy .section-title { font-size: clamp(1.9rem, 4.2vw, 3rem); line-height: 1.03; margin-bottom: 1rem; }
+.film-copy p { color: var(--text-muted); line-height: 1.7; font-size: 1rem; max-width: 42ch; }
+.film-copy .btn-solid-navy { margin-top: 1.4rem; }
+.film { margin: 0; }
+.film-frame {
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; padding: 0;
+  border: none; border-radius: var(--radius-lg); overflow: hidden; cursor: pointer;
+  background: #0b1130; box-shadow: 0 26px 54px -26px rgba(17,26,69,.6);
+}
+.film-square .film-frame { aspect-ratio: 1 / 1; }
+.film-frame img, .film-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.film-frame img { transition: transform .6s cubic-bezier(.25,1,.5,1); }
+.film-frame:hover img { transform: scale(1.03); }
+.film-btn {
+  position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px;
+  border-radius: 50%; background: var(--matrix-red); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  transition: transform .2s ease, background .2s ease;
+}
+.film-btn::after {
+  content: ""; position: absolute; left: 29px; top: 22px;
+  border-style: solid; border-width: 14px 0 14px 22px; border-color: transparent transparent transparent #fff;
+}
+.film-frame:hover .film-btn { transform: scale(1.08); background: var(--matrix-red-dark); }
+.film-len {
+  position: absolute; right: .75rem; bottom: .75rem; font-family: var(--font-mono); font-size: .72rem; font-weight: 700;
+  color: #fff; background: rgba(7,12,34,.74); padding: .22rem .5rem; border-radius: var(--radius-sm);
+}
+.film.is-playing .film-frame { cursor: default; }
+/* where each one sits on its page */
+.film-feature.film-first.is-square { margin: 0 0 clamp(3rem, 6vw, 5rem); padding-top: clamp(2.5rem, 5vw, 4rem); border-top: 1px solid var(--border-medium); }
+.film-feature.news-film { margin: 0 0 clamp(2.5rem, 5vw, 4rem); padding-bottom: clamp(2.5rem, 5vw, 4rem); border-bottom: 1px solid var(--border-medium); }
+.film-feature.contact-film { margin: clamp(3rem, 6vw, 5rem) 0 0; padding-top: clamp(2.5rem, 5vw, 4rem); border-top: 1px solid var(--border-medium); }
+@media (max-width: 760px) {
+  /* stacked: the words, then the film at a size worth watching */
+  .film-feature, .film-feature.film-first, .film-feature.is-square, .film-feature.film-first.is-square { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
+  .film-feature .film { width: 100%; max-width: 440px; }
+  .film-feature.film-first .film-copy { order: -1; }
+}
+
+/* --- accessories: the real product, beside its description ------------------
+   Both photographs come from the current website. They are small, so they are
+   shown small, on a pale tile, rather than stretched. */
+.acc-detail-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start;
+}
+.acc-detail-card > * { grid-column: 1; }
+.acc-detail-card > .size-table-container,
+.acc-detail-card > .inline-note { grid-column: 1 / -1; }
+.acc-detail-card > .acc-photo {
+  grid-column: 2; grid-row: 1 / span 3; align-self: start;
+  width: clamp(170px, 20vw, 236px); height: auto;
+  padding: clamp(.9rem, 2vw, 1.4rem); box-sizing: content-box;
+  background: var(--bg-light); border-radius: var(--radius-lg);
+}
+@media (max-width: 640px) {
+  .acc-detail-card { grid-template-columns: minmax(0, 1fr); }
+  .acc-detail-card > .acc-photo { grid-column: 1; grid-row: auto; width: 168px; justify-self: center; margin-bottom: 1.5rem; }
+}
+}
+
+/* The heading column on the Products opening gives the picture a little more room. */
+.page-hero.ph-products .section-head { max-width: min(580px, 48%); }
+@media (max-width: 820px) { .page-hero.ph-products .section-head { max-width: none; } }
+
+/* "Back to the range" was navy on a navy band, so it could not be read. */
+.page-hero .back-link { color: #b6c0d4; }
+.page-hero .back-link:hover { color: #fff; }
