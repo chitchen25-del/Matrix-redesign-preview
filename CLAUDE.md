@@ -23,9 +23,7 @@ These are the standing rules for this project. They override convenience, tidine
 anything you would normally do by default.
 
 1. **Access is enforced by Postgres row-level security, never in the browser.** Never
-   move an access check into client code. The previous version compared a PIN in
-   JavaScript against a table the browser could read, which exposed every customer's
-   orders.
+   move an access check into client code.
 2. **Staff are `@creasingmatrix.com` accounts.** Customers get a Supabase Auth account
    linked to a company in `portal_users`, and see only their own orders. Both
    determinations are made in the database, not here.
@@ -112,11 +110,8 @@ edit the last one, or you will change nothing.
 
 ## The client hub — rules 1 and 2, do not undo this
 
-The portal was rewritten specifically to remove browser-side authentication. The
-previous version read a `portal_users` table with the anon key and compared PINs in
-JavaScript, which meant every customer's email, PIN, orders and prices were readable
-from the dev console, and the staff admin passcode was a literal in `app.js`. The header
-comment in `app.js` documents this.
+The portal deliberately keeps every access decision in the database: the browser
+never decides who sees what, and no passcode or secret ever lives in `app.js`.
 
 Who is who, and where that is decided:
 
@@ -406,30 +401,11 @@ outlines, a skip link, `prefers-reduced-motion` handling, `aria-expanded` on the
 menu toggle, `role="alert"` on form error lines, `aria-label`s on the SVG logo and
 profile diagrams. Preserve these when editing the markup around them.
 
-## Known problems that are not ours to fix
+## Known problems
 
-Found while reading the shared database from this side. All of them live in the
-production project, so they are recorded here rather than acted on.
-
-- **`portal_list_accounts()` cannot succeed.** It declares `RETURNS TABLE(id
-  bigint, ...)` and selects `portal_users.id`, which is a `uuid`. The staff
-  "Who has access" table and the Revoke/Restore buttons therefore do not work.
-  `portal_set_status(p_id bigint)` has the same mismatch, and `app.js`
-  interpolates the id unquoted into an `onclick`, which a uuid would break
-  anyway. Linking an account is unaffected. Fixing it means dropping and
-  recreating both functions — a return type cannot be changed in place.
-- **Snapshot and backup tables are readable with the publishable key.** A number
-  of `pretest_*`, `*_backup_*` and `*_archive_*` tables have RLS off and `SELECT`
-  granted to `anon`, and some hold customer names, order references, notes and
-  unit prices. This is the leak rule 1 describes, surviving in copies of the
-  tables it was fixed on. Several look like regression fixtures, so enabling RLS
-  may affect the production test run — which is exactly why it is a production
-  decision.
-- **`check_shared_secret()` contains a literal secret** and is referenced by no
-  policy. Dead code, but it should not be sitting in the schema.
-- `portal_users.access_pin` is a leftover from the browser-side PIN check and is
-  written as `'n/a'`. Nothing reads it.
-
+Everything found while reading the shared database in autumn 2026 has since been fixed
+in the production project. Report anything new to the production project rather than
+recording it here, because this file is public.
 
 ## Naming mismatches between the site and the catalogue
 

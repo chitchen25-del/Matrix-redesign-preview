@@ -1,27 +1,18 @@
 /* =========================================================================
    Matrix Engineering — public site
 
-   WHAT CHANGED, AND WHY
+   HOW ACCESS WORKS
 
-   The previous version authenticated customers in the browser: it read the
-   portal_users table with the public anon key, compared the typed PIN against
-   the row it got back, and let you in. That can't work. The table had to be
-   readable for the check to run, so every client's company name, email and
-   PIN were available to anyone who opened the developer console — as were
-   every customer's orders and prices. The staff admin passcode was a string
-   in this file.
-
-   So the browser no longer decides anything. Customers sign in with a real
-   Supabase Auth account and the database itself scopes what they can see,
-   via row-level security keyed on the signed-in user. If someone edits this
-   file, changes a variable, or calls the API directly, they still only get
-   their own company's rows — because the rule lives in Postgres, not here.
+   The browser decides nothing. Customers sign in with a real Supabase Auth
+   account and the database itself scopes what they can see, via row-level
+   security keyed on the signed-in user. If someone edits this file, changes a
+   variable, or calls the API directly, they still only get their own
+   company's rows — because the rule lives in Postgres, not here.
 
    The staff admin console and the news publisher are staff-only screens,
    reached by signing in with a Matrix account on the same form as everyone
    else. The database reports who is staff and re-checks every action they
-   take. What was wrong before was the JavaScript passcode in front of them,
-   not the screens themselves.
+   take.
    ========================================================================= */
 
 const SUPABASE_URL = 'https://bjoneyilyyvoemeiojzl.supabase.co';
